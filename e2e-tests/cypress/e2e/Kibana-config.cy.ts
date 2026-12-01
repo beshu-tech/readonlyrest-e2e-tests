@@ -1,9 +1,8 @@
-import { recurse } from 'cypress-recurse';
 import { KibanaConfig } from '../support/helpers/KibanaConfig';
 import { Login } from '../support/page-objects/Login';
 import { kbnApiAdvancedClient } from '../support/helpers/KbnApiAdvancedClient';
 import { RorMenu } from '../support/page-objects/RorMenu';
-import { getKibanaVersion, kibanaVersion, stopApp } from '../support/helpers';
+import { getKibanaVersion, kibanaVersion, stopAppAfterKibanaAnswers, trackKibanaRequests } from '../support/helpers';
 import { Discover } from '../support/page-objects/Discover';
 import { Dashboard } from '../support/page-objects/Dashboard';
 import { Reporting } from '../support/page-objects/Reporting';
@@ -36,16 +35,21 @@ const customKibanaIndexName = '.kibana_custom';
       KibanaConfig.apply('customKibanaConfig.yml');
     });
 
+    beforeEach(() => {
+      trackKibanaRequests();
+    });
+
     afterEach(() => {
-      // The page of the test keeps writing its session into the session index. After the delete below,
-      // such a write re-creates the index, and the next test finds the old session next to its own.
-      stopApp();
-      kbnApiAdvancedClient.deleteSavedObjects(adminCredentials, 'template_group');
+      // A request of the open page, for example its session probe, writes the session of this test to
+      // the session index. If it does so after the deletion, the next test counts two sessions. So the
+      // cleanup waits until the page is gone.
+      stopAppAfterKibanaAnswers(() => {
+        kbnApiAdvancedClient.deleteSavedObjects(adminCredentials, 'template_group');
 
-      // The next admin request resets the admin tenancy to the template that the line above emptied.
-      kbnApiAdvancedClient.resetTenancyIndexToTemplate(adminCredentials);
+        kbnApiAdvancedClient.resetTenancyIndexToTemplate(adminCredentials);
 
-      esApiClient.deleteIndex(customSessionIndex);
+        esApiClient.deleteIndex(customSessionIndex);
+      });
     });
 
     it('should verify kibanaIndexTemplate functionality', () => {
@@ -63,17 +67,12 @@ const customKibanaIndexName = '.kibana_custom';
       Dashboard.verifyDashboardExists('ReadonlyREST Audit Dashboard');
 
       // Verify that the index is reset to the template
-      recurse(
-        () =>
-          cy.kbnImport({
-            endpoint: 'api/saved_objects/_import?overwrite=true',
-            credentials: adminCredentials,
-            fixtureFilename: 'file.ndjson',
-            currentGroupHeader: 'admins_group'
-          }),
-        (response: unknown) => (response as { success?: boolean } | null)?.success === true,
-        { limit: 5, delay: 2000, timeout: 30000, log: false }
-      );
+      cy.kbnImport({
+        endpoint: 'api/saved_objects/_import?overwrite=true',
+        credentials: adminCredentials,
+        fixtureFilename: 'file.ndjson',
+        currentGroupHeader: 'admins_group'
+      });
 
       // In-app navigation, not a reload. A page load can go to the other Kibana replica, which has not
       // seen this session yet. That replica resets the index to the template and deletes the dashboard.
