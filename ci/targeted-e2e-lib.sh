@@ -44,26 +44,34 @@ _targeted_e2e_valid_elk_version() {
 }
 
 # Echoes "<run id> <run url>" of the newest targeted run with the title $1, from the last two
-# minutes. Returns 1 when no run matches.
+# minutes. Returns 1 when no run matches, and then shows the last gh error on stderr.
 _targeted_e2e_locate_run() {
   # A dispatch does not return a run id, so the title and the time find the run. The two minutes
   # also cover a clock difference between this host and GitHub. GitHub applies the time filter, so
   # older runs of other callers cannot fill the list.
-  local RUN SINCE
+  local RUN SINCE ERR
   SINCE=$(date -u -d '-120 seconds' +%Y-%m-%dT%H:%M:%SZ) || return 1
-  # GitHub lists a new run after some seconds.
-  for _ in {1..12}; do
+  ERR=$(mktemp) || return 1
+  # GitHub can list a new run more than a minute after the dispatch.
+  for _ in {1..36}; do
     sleep 5
     RUN=$(GH_TOKEN="$ROR_GH_TOKEN" gh run list -R "$E2E_TESTS_GH_REPO" --workflow "$E2E_TARGETED_WORKFLOW" \
-      --created ">=$SINCE" --limit 100 --json databaseId,url,createdAt,displayTitle 2>/dev/null |
+      --created ">=$SINCE" --limit 100 --json databaseId,url,createdAt,displayTitle 2>"$ERR.read" |
       jq -r --arg title "$1" \
         '[.[] | select(.displayTitle == $title)] | sort_by(.createdAt)
          | last // empty | "\(.databaseId) \(.url)"' 2>/dev/null) || true
+    [ -s "$ERR.read" ] && mv "$ERR.read" "$ERR"
     if [ -n "$RUN" ]; then
+      rm -f "$ERR" "$ERR.read"
       echo "$RUN"
       return 0
     fi
   done
+  if [ -s "$ERR" ]; then
+    echo "The last failed run lookup said:" >&2
+    cat "$ERR" >&2
+  fi
+  rm -f "$ERR" "$ERR.read"
   return 1
 }
 

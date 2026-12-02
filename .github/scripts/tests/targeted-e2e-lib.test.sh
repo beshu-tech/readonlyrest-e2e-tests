@@ -41,10 +41,17 @@ gh() {
       esac
       return 1 ;;
     'run list')
+      # error: every lookup fails. late:N: the run is listed from the Nth lookup on.
+      local lookups
+      lookups=$(grep -c ' gh run list ' "$E2E_STUB_ROOT/gh.log")
+      if [ "$E2E_STUB_LOOKUP" = error ]; then
+        echo 'HTTP 403: API rate limit exceeded for user ID 1.' >&2
+        return 1
+      fi
       # An old run with the title, and a new run with the title of a run-name without the env.
       local runs='{"databaseId":1,"url":"https://example.invalid/run/1","createdAt":"2000-01-01T00:00:00Z","displayTitle":"Targeted E2E 9.1.0 docker run-321-2"}'
       runs+=',{"databaseId":2,"url":"https://example.invalid/run/2","createdAt":"2999-01-01T00:00:00Z","displayTitle":"Targeted E2E 9.1.0 run-321-2"}'
-      if [ "$E2E_STUB_LOOKUP" = ok ]; then
+      if [ "$E2E_STUB_LOOKUP" = ok ] || { [[ "$E2E_STUB_LOOKUP" == late:* ]] && [ "$lookups" -ge "${E2E_STUB_LOOKUP#late:}" ]; }; then
         runs+=',{"databaseId":77,"url":"https://example.invalid/run/77","createdAt":"2999-01-01T00:00:00Z","displayTitle":"Targeted E2E 9.1.0 docker run-321-2"}'
       fi
       # GitHub applies --created itself, so the stub does too. Without it, no run is too old.
@@ -204,7 +211,8 @@ test_dispatch_stops_at_an_answer_that_does_not_change() {
 }
 
 # No recent run with the title: an old one, and one from a run-name line without the env. The
-# lookup asks 12 times, then points at the run-name line. Nothing goes on the run summary.
+# lookup asks 36 times (3 minutes), then points at the run-name line. Nothing goes on the run summary.
+# A run that GitHub lists late is still found. A lookup that keeps failing shows the gh error.
 test_a_run_that_cannot_be_found_stops_the_wait() {
   local root="$TEST_ROOT/lookup"
   mkdir -p "$root" && write_stubs "$root/stubs.sh"
@@ -213,9 +221,19 @@ test_a_run_that_cannot_be_found_stops_the_wait() {
   assert_contains 'status=4' "$root/out"
   assert_contains "no run titled 'Targeted E2E 9.1.0 docker run-321-2' was found" "$root/out"
   assert_contains "Check the run-name line of targeted-e2e-tests.yml on the default branch of that repo." "$root/out"
-  [ "$(grep -c ' gh run list ' "$root/gh.log")" -eq 12 ] || fail "run lookups: $(cat "$root/gh.log")"
+  [ "$(grep -c ' gh run list ' "$root/gh.log")" -eq 36 ] || fail "run lookups: $(cat "$root/gh.log")"
   assert_not_contains ' gh run view ' "$root/gh.log"
+  assert_not_contains 'The last failed run lookup said:' "$root/out"
   [ ! -s "$root/summary.md" ] || fail "summary without a run: $(cat "$root/summary.md")"
+
+  E2E_STUB_LOOKUP=late:20 run_with_stubs
+  assert_contains 'status=0' "$root/out"
+  [ "$(grep -c ' gh run list ' "$root/gh.log")" -eq 20 ] || fail "run lookups: $(cat "$root/gh.log")"
+
+  E2E_STUB_LOOKUP=error run_with_stubs
+  assert_contains 'status=4' "$root/out"
+  assert_contains 'The last failed run lookup said:' "$root/out"
+  assert_contains 'HTTP 403: API rate limit exceeded for user ID 1.' "$root/out"
 }
 
 # Each other end of the wait has its own return code. A failed run shows its table too.
