@@ -54,10 +54,13 @@ gh() {
       if [ "$E2E_STUB_LOOKUP" = ok ] || { [[ "$E2E_STUB_LOOKUP" == late:* ]] && [ "$lookups" -ge "${E2E_STUB_LOOKUP#late:}" ]; }; then
         runs+=',{"databaseId":77,"url":"https://example.invalid/run/77","createdAt":"2999-01-01T00:00:00Z","displayTitle":"Targeted E2E 9.1.0 docker run-321-2"}'
       fi
-      # GitHub applies --created itself, so the stub does too. Without it, no run is too old.
-      local since
-      since=$(printf '%s\n' "$@" | grep -A1 -x -- --created | tail -1)
-      echo "[$runs]" | jq -c --arg since "${since#>=}" '[.[] | select(.createdAt >= $since)]' ;;
+      # Run 77 is in progress. GitHub leaves such a run out of a list with --created, so the stub
+      # does too.
+      if printf '%s\n' "$@" | grep -qx -- --created; then
+        echo "[$runs]" | jq -c '[.[] | select(.databaseId != 77)]'
+      else
+        echo "[$runs]"
+      fi ;;
     'run view')
       # The Nth read gives the Nth state of the list. Later reads repeat the last one. gh applies
       # --jq itself, so the stub runs the filter of the lib on the JSON.
