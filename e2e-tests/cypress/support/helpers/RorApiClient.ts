@@ -1,21 +1,36 @@
+import { EnvName } from '../types';
 import { kibanaCredentials } from './credentials';
+import { withEckAccessRules } from './eckAccessRules';
 
 export class RorApiClient {
-  public configureRorIndexMainSettings(fixtureYamlFileName: string): Cypress.Chainable<void> {
-    return cy.fixture(fixtureYamlFileName).then(yamlContent => {
-      cy.esPost<{ status: string; message: string }>({
-        endpoint: '_readonlyrest/admin/config',
-        credentials: kibanaCredentials,
-        payload: {
-          settings: `${yamlContent}`
-        }
-      }).then(result => {
+  public configureRorIndexMainSettings(
+    fixtureYamlFileName: string
+  ): Cypress.Chainable<{ status: string; message: string }> {
+    return cy
+      .fixture(fixtureYamlFileName)
+      .then(yamlContent => this.settingsForCurrentEnv(`${yamlContent}`))
+      .then(settings =>
+        cy.esPost<{ status: string; message: string }>({
+          endpoint: '_readonlyrest/admin/config',
+          credentials: kibanaCredentials,
+          payload: {
+            settings
+          }
+        })
+      )
+      .then(result => {
         // ReadonlyREST answers a rejected config with HTTP 200 and status "ko", and keeps the
         // settings it had. Loading the settings that are already active is also a "ko".
         const loaded = result.status === 'ok' || result.message === 'Current settings are already loaded';
         expect(loaded, `${fixtureYamlFileName} loaded: ${result.message}`).to.equal(true);
       });
-    });
+  }
+
+  private settingsForCurrentEnv(settingsYaml: string): Cypress.Chainable<string> {
+    if (Cypress.env('envName') !== EnvName.ECK_ROR) {
+      return cy.wrap(settingsYaml, { log: false });
+    }
+    return cy.fixture('eckAccessRules.yaml').then(eckRulesYaml => withEckAccessRules(settingsYaml, `${eckRulesYaml}`));
   }
 
   // Test settings stay active until their TTL ends, also after the spec that loaded them. Invalidating
