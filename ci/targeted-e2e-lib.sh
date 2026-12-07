@@ -201,6 +201,32 @@ _targeted_e2e_dispatch() {
   return 1
 }
 
+# Returns 0 when this repo has the branch $1. Shows the gh error when the check fails for another
+# reason than a missing branch.
+_targeted_e2e_has_branch() {
+  local ERR
+  [ -n "$1" ] || return 1
+  ERR=$(GH_TOKEN="$ROR_GH_TOKEN" gh api "repos/$E2E_TESTS_GH_REPO/branches/$(jq -rn --arg b "$1" '$b|@uri')" \
+    --silent 2>&1) && return 0
+  grep -q 'HTTP 404' <<< "$ERR" || echo "WARN: cannot check the e2e tests branch '$1': $ERR" >&2
+  return 1
+}
+
+# Echoes "<target> <fallback>" for the dispatch: only the branches that exist in this repo, in the
+# order that ci/checkout-matching-branch.sh tries them. The run logs here are public, so a branch
+# name of a caller that has no branch here stays with the caller. An empty target stays empty.
+_targeted_e2e_known_branches() {
+  local TARGET="" FALLBACK=""
+  [ -n "$1" ] || { echo " "; return 0; }
+  _targeted_e2e_has_branch "$1" && TARGET=$1
+  [ "$2" != "$1" ] && _targeted_e2e_has_branch "$2" && FALLBACK=$2
+  if [ -z "$TARGET" ]; then
+    TARGET=${FALLBACK:-develop}
+    FALLBACK=""
+  fi
+  echo "$TARGET $FALLBACK"
+}
+
 # Runs the suite in this repo against the dev images of a run, follows that run until it ends, and
 # shows its per-spec table.
 # Usage: dispatch_targeted_e2e_run <elk version> <target branch> <fallback branch> <run tag>
@@ -222,14 +248,16 @@ dispatch_targeted_e2e_run() {
     return 2
   fi
 
-  local TITLE RUN RUN_ID RUN_URL
+  local TITLE RUN RUN_ID RUN_URL SENT_TARGET SENT_FALLBACK
   TITLE=$(e2e_targeted_run_title "$ELK_VERSION" "$E2E_ENV" "$RUN_TAG")
+  read -r SENT_TARGET SENT_FALLBACK < <(_targeted_e2e_known_branches "$TARGET_BRANCH" "$FALLBACK_BRANCH")
   echo ">>> Dispatching '$TITLE' to $E2E_TESTS_GH_REPO (branches: $TARGET_BRANCH, ${FALLBACK_BRANCH:-none})"
+  echo ">>> Branches sent: ${SENT_TARGET:-none}, ${SENT_FALLBACK:-none}"
   # The workflow logs in to the registry and pulls the dev images from there. It runs from the
   # default branch of this repo, and picks its branch for the two branches of the caller.
   _targeted_e2e_dispatch -f elk_version="$ELK_VERSION" -f env="$E2E_ENV" -f mode=dev \
     -f ror_es_version="$RUN_TAG" -f ror_kbn_version="$RUN_TAG" \
-    -f target_branch="$TARGET_BRANCH" -f fallback_branch="$FALLBACK_BRANCH" || return 3
+    -f target_branch="$SENT_TARGET" -f fallback_branch="$SENT_FALLBACK" || return 3
 
   if ! RUN=$(_targeted_e2e_locate_run "$TITLE"); then
     echo "ERROR: the e2e run started, but no run titled '$TITLE' was found in $E2E_TESTS_GH_REPO."
