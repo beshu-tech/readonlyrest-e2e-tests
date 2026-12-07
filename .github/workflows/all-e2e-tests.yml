@@ -21,7 +21,7 @@ concurrency:
 
 env:
   APPLY_RESOURCE_LIMITS: "auto"
-  ECK_3X: eck-3.5.0
+  ECK_3X: eck-3.6.0
   ECK_2X: eck-2.16.1
 
 jobs:
