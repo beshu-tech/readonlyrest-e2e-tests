@@ -416,6 +416,25 @@ _resolve_workflow_ref() {
   fi
 }
 
+# Prints the plugin branch to build: the target branch when the plugin repo has it, else the base
+# branch of the change. With no base branch, or when GitHub cannot answer, it prints the target, and
+# the plugin workflow picks its own fallback (develop).
+# Usage: _plugin_build_branch <repo> <token> <target branch> <base branch>
+_plugin_build_branch() {
+  local REPO=$1 TOKEN=$2 TARGET=$3 BASE=$4 ERR
+  if [ -z "$BASE" ] || [ -z "$TARGET" ]; then
+    echo "$TARGET"
+    return 0
+  fi
+  if ERR=$(GH_TOKEN="$TOKEN" gh api "repos/$REPO/branches/$TARGET" --silent 2>&1); then
+    echo "$TARGET"
+  elif [[ $ERR == *"HTTP 404"* ]]; then
+    echo "$BASE"
+  else
+    echo "$TARGET"
+  fi
+}
+
 # Checks that a dispatch token is usable. Empty means the secret is not configured; a value starting
 # with `$(` means a CI variable was never expanded and arrived as literal text, which would otherwise
 # fail later as an unexplained 401.
@@ -428,33 +447,35 @@ _require_dispatch_token() {
   fi
 }
 
-# Usage: dispatch_kbn_prebuild_image <kbn versions> <target branch> <run tag> [force rebuild]
+# The base branch is the branch the change is built on. It is built when the KBN repo has no target branch.
+# Usage: dispatch_kbn_prebuild_image <kbn versions> <target branch> <run tag> [force rebuild] [base branch]
 dispatch_kbn_prebuild_image() {
   if [ "$#" -lt 3 ]; then
-    echo "Usage: dispatch_kbn_prebuild_image <kbn versions> <target branch> <run tag> [force rebuild]"
+    echo "Usage: dispatch_kbn_prebuild_image <kbn versions> <target branch> <run tag> [force rebuild] [base branch]"
     return 1
   fi
 
-  local KBN_VERSIONS TARGET_BRANCH RUN_TAG FORCE_REBUILD
+  local KBN_VERSIONS TARGET_BRANCH RUN_TAG FORCE_REBUILD BUILD_BRANCH
   KBN_VERSIONS=$(normalize_elk_versions "$1") || return $?
   TARGET_BRANCH=$2
   RUN_TAG=$3
   FORCE_REBUILD=${4:-false}
 
   _require_dispatch_token ROR_GH_TOKEN "ROR KBN" || return $?
+  BUILD_BRANCH=$(_plugin_build_branch "$ROR_KBN_GH_REPO" "$ROR_GH_TOKEN" "$TARGET_BRANCH" "${5:-}")
 
   local WORKFLOW_REF
   WORKFLOW_REF=$(_resolve_workflow_ref "$ROR_KBN_PUBLISH_WORKFLOW_REF" "$ROR_KBN_GH_REPO" \
     "$ROR_GH_TOKEN" "$TARGET_BRANCH" "$ROR_KBN_PUBLISH_WORKFLOW_FALLBACK_REF")
 
   echo ""
-  echo ">>> Dispatching ROR KBN pre-build: versions=$KBN_VERSIONS tag=$RUN_TAG branch=$TARGET_BRANCH${WORKFLOW_REF:+ (workflow ref: $WORKFLOW_REF)}"
+  echo ">>> Dispatching ROR KBN pre-build: versions=$KBN_VERSIONS tag=$RUN_TAG branch=$BUILD_BRANCH${WORKFLOW_REF:+ (workflow ref: $WORKFLOW_REF)}"
 
   # Same naming rule as ES below: these must match the workflow's inputs on its default branch.
   _dispatch_prebuild_workflow "ROR KBN" \
     "$ROR_KBN_GH_REPO" "$ROR_KBN_PUBLISH_WORKFLOW" "$WORKFLOW_REF" "$ROR_GH_TOKEN" "$RUN_TAG" \
     -f "kbn_versions=$KBN_VERSIONS" \
-    -f "target_branch=$TARGET_BRANCH" \
+    -f "target_branch=$BUILD_BRANCH" \
     -f "tag=$RUN_TAG" \
     -f "force_rebuild=$FORCE_REBUILD" || return $?
 
@@ -464,27 +485,29 @@ dispatch_kbn_prebuild_image() {
   ROR_KBN_PREBUILD_RUN_URL=$_ROR_LAST_DISPATCH_RUN_URL
 }
 
-# Usage: dispatch_es_prebuild_image <es versions> <target branch> <run tag> [force rebuild]
+# The base branch is the branch the change is built on. It is built when the ES repo has no target branch.
+# Usage: dispatch_es_prebuild_image <es versions> <target branch> <run tag> [force rebuild] [base branch]
 dispatch_es_prebuild_image() {
   if [ "$#" -lt 3 ]; then
-    echo "Usage: dispatch_es_prebuild_image <es versions> <target branch> <run tag> [force rebuild]"
+    echo "Usage: dispatch_es_prebuild_image <es versions> <target branch> <run tag> [force rebuild] [base branch]"
     return 1
   fi
 
-  local ES_VERSIONS TARGET_BRANCH RUN_TAG FORCE_REBUILD
+  local ES_VERSIONS TARGET_BRANCH RUN_TAG FORCE_REBUILD BUILD_BRANCH
   ES_VERSIONS=$(normalize_elk_versions "$1") || return $?
   TARGET_BRANCH=$2
   RUN_TAG=$3
   FORCE_REBUILD=${4:-false}
 
   _require_dispatch_token ROR_GH_TOKEN "ROR ES" || return $?
+  BUILD_BRANCH=$(_plugin_build_branch "$ROR_ES_GH_REPO" "$ROR_GH_TOKEN" "$TARGET_BRANCH" "${5:-}")
 
   local WORKFLOW_REF
   WORKFLOW_REF=$(_resolve_workflow_ref "$ROR_ES_PUBLISH_WORKFLOW_REF" "$ROR_ES_GH_REPO" \
     "$ROR_GH_TOKEN" "$TARGET_BRANCH" "$ROR_ES_PUBLISH_WORKFLOW_FALLBACK_REF")
 
   echo ""
-  echo ">>> Dispatching ROR ES pre-build: versions=$ES_VERSIONS tag=$RUN_TAG branch=$TARGET_BRANCH${WORKFLOW_REF:+ (workflow ref: $WORKFLOW_REF)}"
+  echo ">>> Dispatching ROR ES pre-build: versions=$ES_VERSIONS tag=$RUN_TAG branch=$BUILD_BRANCH${WORKFLOW_REF:+ (workflow ref: $WORKFLOW_REF)}"
 
   # These names must match the workflow's inputs on the repo's default branch. GitHub validates a
   # dispatch against that copy, not against the one on WORKFLOW_REF. A mismatch fails with 422
@@ -492,7 +515,7 @@ dispatch_es_prebuild_image() {
   _dispatch_prebuild_workflow "ROR ES" \
     "$ROR_ES_GH_REPO" "$ROR_ES_PUBLISH_WORKFLOW" "$WORKFLOW_REF" "$ROR_GH_TOKEN" "$RUN_TAG" \
     -f "es_versions=$ES_VERSIONS" \
-    -f "target_branch=$TARGET_BRANCH" \
+    -f "target_branch=$BUILD_BRANCH" \
     -f "tag=$RUN_TAG" \
     -f "force_rebuild=$FORCE_REBUILD" || return $?
 
@@ -503,10 +526,10 @@ dispatch_es_prebuild_image() {
 }
 
 # Dispatches both plugins with the same arguments.
-# Usage: dispatch_prebuild_images <versions> <target branch> <run tag> [force rebuild]
+# Usage: dispatch_prebuild_images <versions> <target branch> <run tag> [force rebuild] [base branch]
 dispatch_prebuild_images() {
   if [ "$#" -lt 3 ]; then
-    echo "Usage: dispatch_prebuild_images <versions> <target branch> <run tag> [force rebuild]"
+    echo "Usage: dispatch_prebuild_images <versions> <target branch> <run tag> [force rebuild] [base branch]"
     return 1
   fi
 
