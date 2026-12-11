@@ -4,6 +4,7 @@ import { kibanaVersion } from '../helpers';
 import { interceptNext } from '../helpers/interceptNext';
 import { recurse } from 'cypress-recurse';
 import { StackManagement } from './StackManagement';
+import { IndexPattern } from './IndexPattern';
 
 const QUEUED_REPORT_TOAST = 'Queued report for search';
 
@@ -189,7 +190,7 @@ export class Discover {
     cy.log('Verify Index title');
 
     if (kibanaVersion.gte('9.2.0')) {
-      cy.contains('[data-test-subj="indexPatternTitle"]', indexPatternName).as('indexPatternTitle').scrollIntoView();
+      cy.contains(IndexPattern.titleSelector(), indexPatternName).as('indexPatternTitle').scrollIntoView();
       cy.get('@indexPatternTitle').should('be.visible');
     } else {
       cy.contains(indexPatternName).should('be.visible');

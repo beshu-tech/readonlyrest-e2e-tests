@@ -28,8 +28,8 @@ export class KibanaNavigation {
   }
 
   private static closeOpenOverlays() {
-    cy.get('body').trigger('keydown', { keyCode: 27 });
-    cy.get('body').trigger('keyup', { keyCode: 27 });
+    cy.get('body').trigger('keydown', { key: 'Escape', code: 'Escape', keyCode: 27 });
+    cy.get('body').trigger('keyup', { key: 'Escape', code: 'Escape', keyCode: 27 });
   }
 
   // ROR hides an app link with CSS on the link or on its group. The visible link first proves that
