@@ -56,7 +56,10 @@ describe('Tenancy', () => {
 
       kbnApiClient.loadSampleData('ecommerce', adminCredentials, 'template_group');
       KibanaNavigation.openPage('Discover');
-      if (kibanaVersion.gte('8.0.0')) {
+      // Kibana 9.6 opens Discover in ES|QL mode, which has no data view switch.
+      if (kibanaVersion.gte('9.6.0')) {
+        cy.get('[data-test-subj="ESQLEditor"]', { timeout: 30000 }).should('exist');
+      } else if (kibanaVersion.gte('8.0.0')) {
         cy.get('[data-test-subj="discover-dataView-switch-link"]', { timeout: 30000 }).should('exist');
       } else {
         cy.get('[data-test-subj="indexPattern-switch-link"]', { timeout: 30000 }).should('exist');

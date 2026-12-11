@@ -12,12 +12,15 @@ export class IndexPattern {
   // the delete action in the "More actions" menu of the header.
   static deleteIndexPatternButtonHidden() {
     cy.log('Delete Index pattern button hidden');
-    cy.getByDataTestSubj('indexPatternTitle').should('be.visible');
+    cy.get(IndexPattern.titleSelector()).should('be.visible');
     shouldNotBeShown('[data-test-subj="deleteIndexPatternButton"]');
     if (kibanaVersion.gte('9.4.0')) {
       shouldNotBeShown('[data-test-subj="moreActionsButton"]');
     }
   }
+
+  static readonly titleSelector = () =>
+    kibanaVersion.gte('9.6.0') ? '[data-test-subj="appHeaderTitle"]' : '[data-test-subj="indexPatternTitle"]';
 
   // The table proves that the list page is rendered. Kibana 8.0 renames index patterns to data views.
   static verifyCreateButtonNotShown() {
