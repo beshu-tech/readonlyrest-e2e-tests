@@ -15,6 +15,7 @@ import { kbnApiClient } from '../helpers/KbnApiClient';
 import { Login } from './Login';
 import { Share } from './Share';
 import { StackManagement } from './StackManagement';
+import { FilterBar } from './FilterBar';
 
 export class RoAndRoStrictKibanaAccessAssertions {
   static runAssertions(fixtureYamlFileName: string, credentials: BasicCredentials) {
@@ -57,10 +58,28 @@ export class RoAndRoStrictKibanaAccessAssertions {
       cy.get('[data-test-subj="lnsVisualizationContainer"]').should('exist');
     }
 
+    cy.log('Verify Dashboard filter bar');
+    FilterBar.addIsFilter('customer_gender', 'MALE');
+    Dashboard.waitForPanelsRendered();
+    cy.get('[data-test-subj="embeddableError"]').should('not.exist');
+    FilterBar.removeSingleFilter();
+    Dashboard.verifyWriteControlsNotShown();
+
     cy.log('Verify Discover features');
     KibanaNavigation.openPage('Discover');
     SubHeader.readonlyDiscoverBadgeVisible();
     Discover.verifyWriteControlsNotShown();
+
+    cy.log('Verify Discover filter bar');
+    // Discover keeps the dashboard time range, so it shows eCommerce documents. The unfiltered count must
+    // come after the last search of the page load.
+    cy.waitForNetworkIdle('*', 500, { timeout: 10000 });
+    FilterBar.getHitCount().then(unfilteredCount => {
+      FilterBar.addIsFilter('customer_gender', 'MALE');
+      FilterBar.verifyHitCountReducedFrom(unfilteredCount);
+      FilterBar.removeSingleFilter();
+      FilterBar.verifyHitCount(unfilteredCount);
+    });
 
     cy.log('Verify discover Link sharing');
     Tenancy.getTenancyFromUrl().then(tenancy => {
