@@ -26,7 +26,10 @@ export class FilterBar {
   static removeSingleFilter() {
     cy.log('Remove filter with the × on the filter badge');
     // The × has no data-test-subj. It is a sibling of the filter badge button, inside `.globalFilterItem`.
-    FilterBar.appliedFilters().find('[aria-label^="Delete"]').should('be.visible').click();
+    // On a dashboard (seen on 9.4) the filter bar renders again and again while the panels search, so the ×
+    // never stays in the DOM long enough for the actionability checks of a plain click. A forced click skips
+    // them, and the next line proves the click removed the filter.
+    FilterBar.appliedFilters().find('[aria-label^="Delete"]').should('be.visible').click({ force: true });
     FilterBar.appliedFilters().should('not.exist');
   }
 
