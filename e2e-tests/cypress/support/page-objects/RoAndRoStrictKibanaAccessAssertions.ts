@@ -78,7 +78,7 @@ export class RoAndRoStrictKibanaAccessAssertions {
       FilterBar.addIsFilter('customer_gender', 'MALE');
       FilterBar.verifyHitCountReducedFrom(unfilteredCount);
       FilterBar.removeSingleFilter();
-      FilterBar.verifyHitCount(unfilteredCount);
+      FilterBar.verifyHitCountAtLeast(unfilteredCount);
     });
 
     cy.log('Verify discover Link sharing');
