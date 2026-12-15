@@ -1,8 +1,15 @@
+import { kibanaVersion } from '../helpers';
+
 export class SearchApps {
   static openSearchAppsDropdown() {
     cy.log('Open search apps dropdown');
 
-    cy.getByDataTestSubj('nav-search-input').focus();
+    if (kibanaVersion.gte('9.6.0')) {
+      cy.getByDataTestSubj('kbnChromeHeader-searchButton').click();
+      cy.getByDataTestSubj('nav-search-input').should('be.visible');
+    } else {
+      cy.getByDataTestSubj('nav-search-input').focus();
+    }
   }
 
   static verifyAppsInSearchResults(appNames: string[]) {
