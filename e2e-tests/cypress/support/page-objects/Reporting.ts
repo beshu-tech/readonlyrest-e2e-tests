@@ -78,7 +78,7 @@ export class Reporting {
       .find('[type=checkbox]')
       .click();
     if (kibanaVersion.gte('9.3.0')) {
-      KibanaToast.closeToastMessage();
+      KibanaToast.closeToastMessages();
     }
     cy.get('[data-test-subj=deleteReportButton]').click();
     cy.get('[data-test-subj=confirmModalConfirmButton]').click();
