@@ -53,7 +53,7 @@ export class RoAndRoStrictKibanaAccessAssertions {
     Dashboard.verifyWriteControlsNotShown();
 
     cy.log('Verify Lens panel renders without error');
-    cy.get('[data-test-subj="embeddableError"]').should('not.exist');
+    Dashboard.verifyNoPanelErrors();
     if (kibanaVersion.gte('7.10.0')) {
       cy.get('[data-test-subj="lnsVisualizationContainer"]').should('exist');
     }
@@ -61,7 +61,7 @@ export class RoAndRoStrictKibanaAccessAssertions {
     cy.log('Verify Dashboard filter bar');
     FilterBar.addIsFilter('customer_gender', 'MALE');
     Dashboard.waitForPanelsRendered();
-    cy.get('[data-test-subj="embeddableError"]').should('not.exist');
+    Dashboard.verifyNoPanelErrors();
     FilterBar.removeSingleFilter();
     Dashboard.verifyWriteControlsNotShown();
 
@@ -74,11 +74,15 @@ export class RoAndRoStrictKibanaAccessAssertions {
     // Discover keeps the dashboard time range, so it shows eCommerce documents. The unfiltered count must
     // come after the last search of the page load.
     cy.waitForNetworkIdle('*', 500, { timeout: 10000 });
+    // The time range is relative to "now", so documents enter and leave it while the test runs, and the count
+    // after the filter is removed does not equal the count before it. The filtered count is the stable reference.
     FilterBar.getHitCount().then(unfilteredCount => {
       FilterBar.addIsFilter('customer_gender', 'MALE');
       FilterBar.verifyHitCountReducedFrom(unfilteredCount);
-      FilterBar.removeSingleFilter();
-      FilterBar.verifyHitCountAtLeast(unfilteredCount);
+      FilterBar.getHitCount().then(filteredCount => {
+        FilterBar.removeSingleFilter();
+        FilterBar.verifyHitCountIncreasedFrom(filteredCount);
+      });
     });
 
     cy.log('Verify discover Link sharing');

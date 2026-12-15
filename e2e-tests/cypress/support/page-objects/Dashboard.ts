@@ -23,6 +23,21 @@ export class Dashboard {
     });
   }
 
+  // The failure message gives the title and the error text of each failed panel. The CI log has no other
+  // record of which panel failed.
+  static verifyNoPanelErrors() {
+    cy.get('body').should($body => {
+      const panelErrors = $body
+        .find('[data-test-subj="embeddableError"]')
+        .map((_, error) => {
+          const title = Cypress.$(error).closest('[data-shared-item]').attr('data-title') ?? 'untitled panel';
+          return `${title}: ${error.innerText.trim()}`;
+        })
+        .get();
+      expect(panelErrors, 'panel errors').to.deep.equal([]);
+    });
+  }
+
   // Kibana 7.x names the copy action "Clone", and 8.x and later name it "Duplicate".
   static verifyWriteControlsNotShown() {
     cy.log('Dashboard write controls not shown');

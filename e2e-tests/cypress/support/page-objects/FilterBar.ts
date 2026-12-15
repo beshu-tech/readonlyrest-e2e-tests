@@ -52,12 +52,10 @@ export class FilterBar {
       });
   }
 
-  // The time range ends at "now", and the eCommerce sample data has documents dated after the install time.
-  // New documents enter the range while the test runs, so the count can only grow, never return exactly.
-  static verifyHitCountAtLeast(count: number) {
+  static verifyHitCountIncreasedFrom(count: number) {
     cy.get(HITS_SELECTOR)
       .first()
-      .should($hits => expect(FilterBar.parseCount($hits.text())).to.be.at.least(count));
+      .should($hits => expect(FilterBar.parseCount($hits.text())).to.be.greaterThan(count));
   }
 
   private static appliedFilters() {
