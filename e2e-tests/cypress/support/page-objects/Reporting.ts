@@ -81,7 +81,9 @@ export class Reporting {
       KibanaToast.closeToastMessages();
     }
     cy.get('[data-test-subj=deleteReportButton]').click();
-    cy.get('[data-test-subj=confirmModalConfirmButton]').click();
+    // A Kibana toast can come in after the toasts above are closed and cover this button.
+    // The button is the only confirm action in the modal, so the click does not need the cover check.
+    cy.get('[data-test-subj=confirmModalConfirmButton]').click({ force: true });
   }
 
   static openReportingPage(openBy: OpenBy) {
