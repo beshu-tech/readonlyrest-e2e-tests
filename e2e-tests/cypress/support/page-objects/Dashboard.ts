@@ -24,14 +24,21 @@ export class Dashboard {
   }
 
   // The failure message gives the title and the error text of each failed panel. The CI log has no other
-  // record of which panel failed.
+  // record of which panel failed. The ro CSS of ROR hides the error prompt, so only textContent has the error
+  // text. The panel content, not the error, carries data-shared-item, so the title comes from the panel header.
   static verifyNoPanelErrors() {
     cy.get('body').should($body => {
       const panelErrors = $body
         .find('[data-test-subj="embeddableError"]')
         .map((_, error) => {
-          const title = Cypress.$(error).closest('[data-shared-item]').attr('data-title') ?? 'untitled panel';
-          return `${title}: ${error.innerText.trim()}`;
+          const title =
+            Cypress.$(error)
+              .closest('[data-test-subj="embeddablePanel"]')
+              .find('[data-test-subj="embeddablePanelTitle"], [data-test-subj="dashboardPanelTitle"]')
+              .first()
+              .text()
+              .trim() || 'untitled panel';
+          return `${title}: ${error.textContent?.trim()}`;
         })
         .get();
       expect(panelErrors, 'panel errors').to.deep.equal([]);
