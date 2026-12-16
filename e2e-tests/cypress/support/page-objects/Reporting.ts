@@ -3,7 +3,6 @@ import { RorMenu } from './RorMenu';
 import { StackManagement } from './StackManagement';
 import { kibanaVersion } from '../helpers';
 import { esApiAdvancedClient } from '../helpers/EsApiAdvancedClient';
-import { KibanaToast } from './KibanaToast';
 import type { Interception } from 'cypress/types/net-stubbing';
 
 type OpenBy = 'rorMenu' | 'kibanaNavigation';
@@ -77,12 +76,9 @@ export class Reporting {
       .closest('[data-test-subj=reportJobRow]')
       .find('[type=checkbox]')
       .click();
-    if (kibanaVersion.gte('9.3.0')) {
-      KibanaToast.closeToastMessages();
-    }
-    cy.get('[data-test-subj=deleteReportButton]').click();
-    // A Kibana toast can come in after the toasts above are closed and cover this button.
-    // The button is the only confirm action in the modal, so the click does not need the cover check.
+    // A Kibana toast can come in at any time and cover these buttons, so the clicks skip the cover check.
+    // The caller checks the report list after the delete, so a click that does nothing fails the test.
+    cy.get('[data-test-subj=deleteReportButton]').click({ force: true });
     cy.get('[data-test-subj=confirmModalConfirmButton]').click({ force: true });
   }
 
