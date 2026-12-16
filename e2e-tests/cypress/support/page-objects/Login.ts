@@ -1,5 +1,5 @@
 import { Loader } from './Loader';
-import { requiredBaseUrl } from '../helpers';
+import { kibanaVersion, requiredBaseUrl } from '../helpers';
 import { sessionEndCompleted } from '../sessionEnd';
 import { adminCredentials, BasicCredentials } from '../helpers/credentials';
 
@@ -13,6 +13,13 @@ export class Login {
     cy.on('url:changed', () => {
       sessionStorage.setItem('ror:ignoreKeyExpirationInfo', 'true');
       localStorage.setItem('home:welcome:show', 'false');
+      if (kibanaVersion.gte('9.6.0')) {
+        // Kibana 9.6.0 opens Discover in ES|QL mode by default. This value keeps the classic data view mode.
+        localStorage.setItem(
+          'discover.defaultQueryMode',
+          JSON.stringify({ currentMode: 'classic', defaultMode: 'esql' })
+        );
+      }
     });
   }
 
