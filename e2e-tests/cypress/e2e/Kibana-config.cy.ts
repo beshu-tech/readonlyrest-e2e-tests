@@ -33,7 +33,7 @@ const customKibanaIndexName = '.kibana_custom';
     });
 
     beforeEach(() => {
-      trackKibanaRequests();
+      trackKibanaRequests({ skipBundles: true });
     });
 
     afterEach(() => {
