@@ -18,13 +18,24 @@ assert_not_contains() { ! grep -qF -- "$1" "$2" || fail "'$1' in $2: $(cat "$2")
 
 # Stubs for gh and sleep. The E2E_STUB_* variables set the scenario. Each gh call goes to
 # $E2E_STUB_ROOT/gh.log, with the token gh got. The run has the e2e-summary artifact only when
-# E2E_STUB_ARTIFACT is ok.
+# E2E_STUB_ARTIFACT is ok. E2E_STUB_BRANCHES lists the branches of the e2e repo, or is error. The
+# first E2E_STUB_BRANCH_FAILS branch checks answer 500.
 write_stubs() {
   cat > "$1" <<'EOF'
 sleep() { echo "sleep $*" >> "$E2E_STUB_ROOT/sleep.log"; }
 gh() {
   printf 'token=%s gh %s\n' "$GH_TOKEN" "$*" >> "$E2E_STUB_ROOT/gh.log"
   case "$1 $2" in
+    'api repos/beshu-tech/readonlyrest-e2e-tests/branches/'*)
+      local encoded=${2##*/branches/}
+      if [ "$E2E_STUB_BRANCHES" = error ] ||
+        [ "$(grep -c ' gh api repos/.*/branches/' "$E2E_STUB_ROOT/gh.log")" -le "$E2E_STUB_BRANCH_FAILS" ]; then
+        echo 'gh: Server Error (HTTP 500)' >&2
+        return 1
+      fi
+      printf '%s\n' $E2E_STUB_BRANCHES | grep -qxF -- "$(printf '%b' "${encoded//%/\\x}")" && return 0
+      echo 'gh: Branch not found (HTTP 404)' >&2
+      return 1 ;;
     'workflow run')
       # The Nth dispatch gets the Nth answer of the list. Later dispatches repeat the last one.
       local answers i
@@ -102,6 +113,9 @@ run_with_stubs() {
   E2E_STUB_LOOKUP="${E2E_STUB_LOOKUP:-ok}" \
   E2E_STUB_STATES="${E2E_STUB_STATES:-success}" \
   E2E_STUB_ARTIFACT="${E2E_STUB_ARTIFACT:-ok}" \
+  E2E_STUB_BRANCHES="${E2E_STUB_BRANCHES-feature/test epic/base}" \
+  E2E_STUB_BRANCH_FAILS="${E2E_STUB_BRANCH_FAILS:-0}" \
+  E2E_TEST_TARGET="${E2E_TEST_TARGET-feature/test}" \
   E2E_WAIT_TIMEOUT_SECONDS="${E2E_WAIT_TIMEOUT_SECONDS:-10}" \
   ROR_RUN_SUMMARY_FILE="$root/summary.md" \
   ROR_GH_TOKEN=test-token \
@@ -109,7 +123,7 @@ run_with_stubs() {
     bash -e -c '
       source "$1"
       source "$2"
-      dispatch_targeted_e2e_run "$E2E_TEST_ELK" feature/test epic/base run-321-2
+      dispatch_targeted_e2e_run "$E2E_TEST_ELK" "$E2E_TEST_TARGET" epic/base run-321-2
     ' _ "$LIB" "$root/stubs.sh" > "$root/out" 2>&1 || status=$?
   echo "status=$status" >> "$root/out"
 }
@@ -139,6 +153,53 @@ test_follows_a_passing_run_to_the_end() {
   run_with_stubs
   assert_contains 'status=0' "$root/out"
   assert_contains "WARN: could not write the run summary to $root/summary.md" "$root/out"
+}
+
+# The dispatch sends only the branches that the e2e repo has, in the order the workflow tries them.
+# A branch that is not there never reaches the public run, and gives no warning. The check sends
+# the name URL-encoded.
+test_dispatch_sends_only_branches_of_the_e2e_repo() {
+  local root="$TEST_ROOT/branches" case branches target expected
+  mkdir -p "$root" && write_stubs "$root/stubs.sh"
+  for case in 'feature/test epic/base|feature/test|feature/test,epic/base' \
+              'epic/base|feature/test|epic/base,' \
+              '|feature/test|develop,' \
+              'feature/test|feature/test|feature/test,' \
+              'feature/test epic/base||,'; do
+    IFS='|' read -r branches target expected <<< "$case"
+    E2E_STUB_BRANCHES="$branches" E2E_TEST_TARGET="$target" run_with_stubs
+    assert_contains 'status=0' "$root/out"
+    [[ "$(grep ' gh workflow run ' "$root/gh.log")" == *"-f target_branch=${expected%,*} -f fallback_branch=${expected#*,}" ]] ||
+      fail "branches '$branches', target '$target': $(cat "$root/gh.log")"
+    assert_not_contains 'cannot check' "$root/out"
+    if [ -n "$target" ] && [[ " $branches " != *" $target "* ]]; then
+      ! grep ' gh workflow run ' "$root/gh.log" | grep -qF -- "$target" || fail "'$target' sent: $(cat "$root/gh.log")"
+    fi
+  done
+  E2E_STUB_BRANCHES='' run_with_stubs
+  assert_contains ' gh api repos/beshu-tech/readonlyrest-e2e-tests/branches/feature%2Ftest ' "$root/gh.log"
+  E2E_TEST_TARGET='' run_with_stubs
+  assert_not_contains ' gh api ' "$root/gh.log"
+}
+
+# A failed branch check gets another attempt, 10 s, 20 s and then 40 s later. 4 failed attempts stop
+# the run before the dispatch, because a wrong tests branch can pass without the tests of the change.
+test_a_failed_branch_check_stops_the_dispatch() {
+  local root="$TEST_ROOT/branch-check"
+  mkdir -p "$root" && write_stubs "$root/stubs.sh"
+  E2E_STUB_BRANCH_FAILS=1 run_with_stubs
+  assert_contains 'status=0' "$root/out"
+  assert_contains '-f target_branch=feature/test -f fallback_branch=epic/base' "$root/gh.log"
+  assert_not_contains 'cannot check' "$root/out"
+
+  E2E_STUB_BRANCHES=error run_with_stubs
+  assert_contains 'status=3' "$root/out"
+  [ "$(grep -c ' gh api repos/.*/branches/' "$root/gh.log")" -eq 4 ] || fail "branch checks: $(cat "$root/gh.log")"
+  [ "$(tr '\n' ' ' < "$root/sleep.log")" = 'sleep 10 sleep 20 sleep 40 ' ] || fail "delays: $(cat "$root/sleep.log")"
+  assert_contains "ERROR: cannot check the e2e tests branch 'feature/test' after 4 attempts: gh: Server Error (HTTP 500)" \
+    "$root/out"
+  assert_contains 'ERROR: cannot check the branches of beshu-tech/readonlyrest-e2e-tests, so no e2e run starts.' "$root/out"
+  assert_not_contains ' gh workflow run ' "$root/gh.log"
 }
 
 # Bad arguments stop before any gh call.
