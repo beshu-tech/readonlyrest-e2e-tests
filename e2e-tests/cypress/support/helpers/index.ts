@@ -57,7 +57,11 @@ const blockNewKibanaRequests = (isBlocking: () => boolean) =>
     if (isBlocking()) req.destroy();
   });
 
-export const trackKibanaRequests = () => {
+const kibanaUrlWithoutBundles = () => new RegExp(`^${Cypress._.escapeRegExp(requiredBaseUrl())}/(?![^?]*/bundles/)`);
+
+// Kibana 9.6 loads about 400 bundle files per page, and each intercepted file makes the page load slower.
+// With skipBundles, a bundle request can still write the session after the cleanup: only for specs that accept this.
+export const trackKibanaRequests = ({ skipBundles = false } = {}) => {
   const requests = new Set<TrackedRequest>();
   cy.wrap(requests, { log: false }).as(REQUESTS_ALIAS);
   cy.window({ log: false }).then(win => {
@@ -65,7 +69,7 @@ export const trackKibanaRequests = () => {
       throw new Error(`trackKibanaRequests() sees no request of the loaded page ${win.location.href}.`);
     }
   });
-  cy.intercept({ url: `${requiredBaseUrl()}/**` }, req => {
+  cy.intercept({ url: skipBundles ? kibanaUrlWithoutBundles() : `${requiredBaseUrl()}/**` }, req => {
     const request = { name: `${req.method} ${req.url}`, sentAt: Date.now() };
     requests.add(request);
     req.on('response', () => {
