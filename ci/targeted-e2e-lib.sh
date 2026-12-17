@@ -152,19 +152,30 @@ _targeted_e2e_show_run_summary() {
   rm -rf "$DIR"
 }
 
-# Returns 0 when another dispatch can succeed after the gh output in the file $1.
-_targeted_e2e_is_dispatch_error_temporary() {
+# Echoes the last HTTP status in the gh output in the file $1, or nothing for a network error.
+_targeted_e2e_http_status() {
+  grep -oE 'HTTP [0-9]{3}' "$1" | tail -1 | cut -d' ' -f2
+}
+
+# Returns 0 when another gh call can succeed after the gh output in the file $1.
+_targeted_e2e_gh_error_can_change() {
   local STATUS
-  STATUS=$(grep -oE 'HTTP [0-9]{3}' "$1" | tail -1 | cut -d' ' -f2)
+  STATUS=$(_targeted_e2e_http_status "$1")
   # GitHub answers a rate limit with 429, or with 403 and a message that names the limit.
   if [[ "$STATUS" == 429 ]] || { [[ "$STATUS" == 403 ]] && grep -qi 'rate limit' "$1"; }; then
     return 0
   fi
-  case "$STATUS" in
-    401|403|404) echo "ERROR: ROR_GH_TOKEN needs actions:write on $E2E_TESTS_GH_REPO." ;;
-  esac
   # Another 4xx answer does not change. A 5xx answer or a network error (no HTTP status) can.
   [[ "$STATUS" != 4* ]]
+}
+
+# Returns 0 when another dispatch can succeed after the gh output in the file $1.
+_targeted_e2e_is_dispatch_error_temporary() {
+  _targeted_e2e_gh_error_can_change "$1" && return 0
+  case "$(_targeted_e2e_http_status "$1")" in
+    401|403|404) echo "ERROR: ROR_GH_TOKEN needs actions:write on $E2E_TESTS_GH_REPO." ;;
+  esac
+  return 1
 }
 
 # Dispatches the targeted workflow with the -f <input>=<value> arguments it gets. Makes 4 attempts
@@ -201,14 +212,65 @@ _targeted_e2e_dispatch() {
   return 1
 }
 
+# Returns 0 when this repo has the branch $1, 1 when it has not, and 2 when the check fails. Makes 4
+# attempts 10 s, 20 s and 40 s apart, while _targeted_e2e_gh_error_can_change allows another one.
+_targeted_e2e_has_branch() {
+  local OUT ATTEMPT=1 DELAY=10
+  [ -n "$1" ] || return 1
+  OUT=$(mktemp) || return 2
+  while :; do
+    # The name is URL-encoded: GitHub reads "develop#x" as the branch develop.
+    if GH_TOKEN="$ROR_GH_TOKEN" gh api "repos/$E2E_TESTS_GH_REPO/branches/$(jq -rn --arg b "$1" '$b|@uri')" \
+      --silent >"$OUT" 2>&1; then
+      rm -f "$OUT"
+      return 0
+    fi
+    if [ "$(_targeted_e2e_http_status "$OUT")" = 404 ]; then
+      rm -f "$OUT"
+      return 1
+    fi
+    if ! _targeted_e2e_gh_error_can_change "$OUT" || [ "$ATTEMPT" -ge 4 ]; then
+      echo "ERROR: cannot check the e2e tests branch '$1' after $ATTEMPT attempts: $(cat "$OUT")" >&2
+      rm -f "$OUT"
+      return 2
+    fi
+    sleep "$DELAY"
+    ATTEMPT=$((ATTEMPT + 1))
+    DELAY=$((DELAY * 2))
+  done
+}
+
+# Echoes "<target> <fallback>" for the dispatch: the branches found in this repo, in the order that
+# ci/checkout-matching-branch.sh tries them, or `develop` when none is found. Returns 2 when a check
+# fails. The run logs here are public, so they must not show a caller branch that is not here. An
+# empty target stays empty.
+_targeted_e2e_known_branches() {
+  local TARGET="" FALLBACK="" STATUS
+  [ -n "$1" ] || { echo " "; return 0; }
+  STATUS=0
+  _targeted_e2e_has_branch "$1" || STATUS=$?
+  case "$STATUS" in 0) TARGET=$1 ;; 2) return 2 ;; esac
+  if [ "$2" != "$1" ]; then
+    STATUS=0
+    _targeted_e2e_has_branch "$2" || STATUS=$?
+    case "$STATUS" in 0) FALLBACK=$2 ;; 2) return 2 ;; esac
+  fi
+  if [ -z "$TARGET" ]; then
+    TARGET=${FALLBACK:-develop}
+    FALLBACK=""
+  fi
+  echo "$TARGET $FALLBACK"
+}
+
 # Runs the suite in this repo against the dev images of a run, follows that run until it ends, and
 # shows its per-spec table.
 # Usage: dispatch_targeted_e2e_run <elk version> <target branch> <fallback branch> <run tag>
 #   target branch   — branch of the caller. The run takes the tests of the branch here that fits it.
 #   fallback branch — branch that the change of the caller is based on.
 #   run tag         — names the dev images of both plugins.
-# Returns: 0 the run passed, 1 usage, 2 a bad argument or no ROR_GH_TOKEN, 3 a failed dispatch, 4 no
-# run found, 5 the run ended in another conclusion, 6 the wait timed out, 7 the run could not be read.
+# Returns: 0 the run passed, 1 usage, 2 a bad argument or no ROR_GH_TOKEN, 3 a failed branch check or
+# dispatch, 4 no run found, 5 the run ended in another conclusion, 6 the wait timed out, 7 the run
+# could not be read.
 dispatch_targeted_e2e_run() {
   if [ "$#" -ne 4 ] || [ -z "$4" ]; then
     echo "Usage: dispatch_targeted_e2e_run <elk version> <target branch> <fallback branch> <run tag>"
@@ -222,14 +284,21 @@ dispatch_targeted_e2e_run() {
     return 2
   fi
 
-  local TITLE RUN RUN_ID RUN_URL
+  local TITLE RUN RUN_ID RUN_URL BRANCHES SENT_TARGET SENT_FALLBACK
   TITLE=$(e2e_targeted_run_title "$ELK_VERSION" "$E2E_ENV" "$RUN_TAG")
+  # A wrong tests branch can pass without the tests of the change, so a failed check stops the run.
+  if ! BRANCHES=$(_targeted_e2e_known_branches "$TARGET_BRANCH" "$FALLBACK_BRANCH"); then
+    echo "ERROR: cannot check the branches of $E2E_TESTS_GH_REPO, so no e2e run starts."
+    return 3
+  fi
+  read -r SENT_TARGET SENT_FALLBACK <<< "$BRANCHES"
   echo ">>> Dispatching '$TITLE' to $E2E_TESTS_GH_REPO (branches: $TARGET_BRANCH, ${FALLBACK_BRANCH:-none})"
+  echo ">>> Branches sent: ${SENT_TARGET:-none}, ${SENT_FALLBACK:-none}"
   # The workflow logs in to the registry and pulls the dev images from there. It runs from the
-  # default branch of this repo, and picks its branch for the two branches of the caller.
+  # default branch of this repo.
   _targeted_e2e_dispatch -f elk_version="$ELK_VERSION" -f env="$E2E_ENV" -f mode=dev \
     -f ror_es_version="$RUN_TAG" -f ror_kbn_version="$RUN_TAG" \
-    -f target_branch="$TARGET_BRANCH" -f fallback_branch="$FALLBACK_BRANCH" || return 3
+    -f target_branch="$SENT_TARGET" -f fallback_branch="$SENT_FALLBACK" || return 3
 
   if ! RUN=$(_targeted_e2e_locate_run "$TITLE"); then
     echo "ERROR: the e2e run started, but no run titled '$TITLE' was found in $E2E_TESTS_GH_REPO."
