@@ -58,7 +58,7 @@ const blockNewKibanaRequests = (isBlocking: () => boolean) =>
   });
 
 // Kibana 9.6 loads about 400 bundle files per page, and each intercepted file makes the page load slower.
-// A bundle download does not write the session, so the cleanup does not wait for it.
+// A bundle request can write the session, but the cleanup does not wait for it: we accept this risk for faster pages.
 const kibanaUrlWithoutBundles = () => new RegExp(`^${Cypress._.escapeRegExp(requiredBaseUrl())}/(?![^?]*/bundles/)`);
 
 export const trackKibanaRequests = () => {
