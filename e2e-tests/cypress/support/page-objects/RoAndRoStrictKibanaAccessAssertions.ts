@@ -78,12 +78,13 @@ export class RoAndRoStrictKibanaAccessAssertions {
     cy.waitForNetworkIdle('*', 500, { timeout: 10000 });
     // The time range is relative to "now", so documents enter and leave it while the test runs, and the count
     // after the filter is removed does not equal the count before it. The filtered count is the stable reference.
-    FilterBar.getHitCount().then(unfilteredCount => {
+    Discover.getHitCount('unfiltered hit count').then(unfilteredCount => {
+      expect(unfilteredCount, 'unfiltered hit count').to.be.greaterThan(0);
       FilterBar.addIsFilter('customer_gender', 'MALE');
-      FilterBar.verifyHitCountReducedFrom(unfilteredCount);
-      FilterBar.getHitCount().then(filteredCount => {
+      Discover.verifyHitCountReducedFrom(unfilteredCount);
+      Discover.getHitCount('filtered hit count').then(filteredCount => {
         FilterBar.removeSingleFilter();
-        FilterBar.verifyHitCountIncreasedFrom(filteredCount);
+        Discover.verifyHitCountIncreasedFrom(filteredCount);
       });
     });
 

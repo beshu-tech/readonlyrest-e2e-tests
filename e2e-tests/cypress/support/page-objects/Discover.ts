@@ -7,6 +7,10 @@ import { StackManagement } from './StackManagement';
 import { IndexPattern } from './IndexPattern';
 
 const QUEUED_REPORT_TOAST = 'Queued report for search';
+// The hit count test subject differs by Kibana version and Discover layout.
+const HITS = '[data-test-subj="discoverQueryHits"], [data-test-subj="unifiedHistogramQueryHits"]';
+// Kibana shows this test subject instead when a shard fails or the search errors, and the count is not complete.
+const HITS_PARTIAL = '[data-test-subj="discoverQueryHitsPartial"]';
 
 export class Discover {
   static createIndexPattern(indexPatternName: string) {
@@ -119,6 +123,43 @@ export class Discover {
       ['discoverNewButton', 'discoverSaveButton', 'interactiveSaveMenuItem', 'discoverOptionsButton'],
       { overflowAnchorTestSubj: 'discoverOpenButton', inPage: ['discoverNewButton'] }
     );
+  }
+
+  static getHitCount(label: string) {
+    return cy
+      .get('body')
+      .should($body => {
+        Discover.readHitCount($body, label);
+      })
+      .then($body => Discover.readHitCount($body, label));
+  }
+
+  static verifyHitCountReducedFrom(count: number) {
+    Discover.verifyHitCount('filtered hit count', filteredCount => {
+      expect(filteredCount, 'filtered hit count').to.be.greaterThan(0);
+      expect(filteredCount, 'filtered hit count').to.be.lessThan(count);
+    });
+  }
+
+  static verifyHitCountIncreasedFrom(count: number) {
+    Discover.verifyHitCount('hit count after filter removal', restoredCount => {
+      expect(restoredCount, 'hit count after filter removal').to.be.greaterThan(count);
+    });
+  }
+
+  private static verifyHitCount(label: string, check: (count: number) => void) {
+    cy.get('body').should($body => check(Discover.readHitCount($body, label)));
+  }
+
+  private static readHitCount($body: JQuery<HTMLElement>, label: string) {
+    const partialText = $body.find(HITS_PARTIAL).filter(':visible').text().trim();
+    expect(partialText, `${label}: partial results`).to.equal('');
+    const $hits = $body.find(HITS).filter(':visible');
+    expect($hits, label).to.have.length(1);
+    // The count can start with "≥" and has locale group separators, for example "≥ 4,675 results".
+    const match = $hits.text().match(/^\s*(?:≥\s*)?(\d[\d,.\s]*)/);
+    expect(match, `${label}: number in "${$hits.text()}"`).to.not.equal(null);
+    return Number(match![1].replace(/\D/g, ''));
   }
 
   static openDataViewPage = () => {

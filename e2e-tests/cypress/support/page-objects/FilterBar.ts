@@ -1,5 +1,3 @@
-const HITS_SELECTOR = '[data-test-subj="discoverQueryHits"], [data-test-subj="unifiedHistogramQueryHits"]';
-
 export class FilterBar {
   static addIsFilter(field: string, value: string) {
     cy.log(`Add filter ${field}: ${value}`);
@@ -33,36 +31,7 @@ export class FilterBar {
     FilterBar.appliedFilters().should('not.exist');
   }
 
-  static getHitCount() {
-    return cy
-      .get(HITS_SELECTOR)
-      .first()
-      .should('be.visible')
-      .invoke('text')
-      .then(text => FilterBar.parseCount(text));
-  }
-
-  static verifyHitCountReducedFrom(count: number) {
-    cy.get(HITS_SELECTOR)
-      .first()
-      .should($hits => {
-        const filteredCount = FilterBar.parseCount($hits.text());
-        expect(filteredCount).to.be.greaterThan(0);
-        expect(filteredCount).to.be.lessThan(count);
-      });
-  }
-
-  static verifyHitCountIncreasedFrom(count: number) {
-    cy.get(HITS_SELECTOR)
-      .first()
-      .should($hits => expect(FilterBar.parseCount($hits.text())).to.be.greaterThan(count));
-  }
-
   private static appliedFilters() {
     return cy.get('.globalFilterItem');
-  }
-
-  private static parseCount(text: string) {
-    return Number(text.replace(/\D/g, ''));
   }
 }
