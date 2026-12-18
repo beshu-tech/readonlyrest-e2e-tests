@@ -21,6 +21,8 @@ export class TopNav {
     cy.get('body').then($body => {
       const hasOverflow = $body.find(OVERFLOW_BUTTON).length > 0;
       if (hasOverflow) {
+        // Kibana 9.4 throws React error #185 (maximum update depth) and blanks the page when the page updates
+        // while its overflow menu is open (RORDEV-2323).
         TopNav.waitForPageQuiet();
         cy.get(OVERFLOW_BUTTON).click();
         cy.get(OVERFLOW_POPOVER).should('be.visible');
@@ -42,11 +44,9 @@ export class TopNav {
     });
   }
 
-  // Kibana 9.4 throws React error #185 (maximum update depth) and blanks the page when the page updates
-  // while its overflow menu is open (RORDEV-2323). A dashboard can load its panels a second time after
-  // they first rendered. So the menu opens and closes only after QUIET_MS with no request in flight
-  // and no panel that renders.
-  private static waitForPageQuiet() {
+  // Waits for QUIET_MS with no request in flight and no panel that renders. A dashboard can load its panels
+  // a second time after they first rendered, so one rendered state does not prove that the page is done.
+  static waitForPageQuiet() {
     let quietSince = Date.now();
     recurse(
       () => cy.get('body', { log: false }),

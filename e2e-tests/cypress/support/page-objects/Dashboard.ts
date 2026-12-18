@@ -12,9 +12,12 @@ export class Dashboard {
    * Waits until each panel of the open dashboard finished rendering, as Kibana reporting does: the
    * viewport gives the panel count in data-shared-items-count, and each panel wrapper
    * (data-shared-item) sets data-render-complete="true" when it is done. Elements inside a panel can
-   * carry data-render-complete too, so only the wrappers count.
+   * carry data-render-complete too, so only the wrappers count. After a filter change the panels keep
+   * data-render-complete="true" from the last render until the new search starts, so the page must be
+   * quiet first.
    */
   static waitForPanelsRendered() {
+    TopNav.waitForPageQuiet();
     cy.get('[data-shared-items-count]', { timeout: 30000 }).should($viewport => {
       const panelCount = Number($viewport.attr('data-shared-items-count'));
       expect(panelCount, 'panel count').to.be.greaterThan(0);

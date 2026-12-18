@@ -63,6 +63,8 @@ export class RoAndRoStrictKibanaAccessAssertions {
     Dashboard.waitForPanelsRendered();
     Dashboard.verifyNoPanelErrors();
     FilterBar.removeSingleFilter();
+    Dashboard.waitForPanelsRendered();
+    Dashboard.verifyNoPanelErrors();
     Dashboard.verifyWriteControlsNotShown();
 
     cy.log('Verify Discover features');
