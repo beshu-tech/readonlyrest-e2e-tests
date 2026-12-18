@@ -85,6 +85,7 @@ export class RoAndRoStrictKibanaAccessAssertions {
       Discover.getHitCount('filtered hit count').then(filteredCount => {
         FilterBar.removeSingleFilter();
         Discover.verifyHitCountIncreasedFrom(filteredCount);
+        Discover.verifyWriteControlsNotShown();
       });
     });
 
