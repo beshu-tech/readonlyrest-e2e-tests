@@ -15,6 +15,7 @@ import { kbnApiClient } from '../helpers/KbnApiClient';
 import { Login } from './Login';
 import { Share } from './Share';
 import { StackManagement } from './StackManagement';
+import { FilterBar } from './FilterBar';
 
 export class RoAndRoStrictKibanaAccessAssertions {
   static runAssertions(fixtureYamlFileName: string, credentials: BasicCredentials) {
@@ -52,15 +53,41 @@ export class RoAndRoStrictKibanaAccessAssertions {
     Dashboard.verifyWriteControlsNotShown();
 
     cy.log('Verify Lens panel renders without error');
-    cy.get('[data-test-subj="embeddableError"]').should('not.exist');
+    Dashboard.verifyNoPanelErrors();
     if (kibanaVersion.gte('7.10.0')) {
       cy.get('[data-test-subj="lnsVisualizationContainer"]').should('exist');
     }
+
+    cy.log('Verify Dashboard filter bar');
+    FilterBar.addIsFilter('customer_gender', 'MALE');
+    Dashboard.waitForPanelsRendered();
+    Dashboard.verifyNoPanelErrors();
+    FilterBar.removeSingleFilter();
+    Dashboard.waitForPanelsRendered();
+    Dashboard.verifyNoPanelErrors();
+    Dashboard.verifyWriteControlsNotShown();
 
     cy.log('Verify Discover features');
     KibanaNavigation.openPage('Discover');
     SubHeader.readonlyDiscoverBadgeVisible();
     Discover.verifyWriteControlsNotShown();
+
+    cy.log('Verify Discover filter bar');
+    // Discover keeps the dashboard time range, so it shows eCommerce documents. The unfiltered count must
+    // come after the last search of the page load.
+    cy.waitForNetworkIdle('*', 500, { timeout: 10000 });
+    // The time range is relative to "now", so documents enter and leave it while the test runs, and the count
+    // after the filter is removed does not equal the count before it. The filtered count is the stable reference.
+    Discover.getHitCount('unfiltered hit count').then(unfilteredCount => {
+      expect(unfilteredCount, 'unfiltered hit count').to.be.greaterThan(0);
+      FilterBar.addIsFilter('customer_gender', 'MALE');
+      Discover.verifyHitCountReducedFrom(unfilteredCount);
+      Discover.getHitCount('filtered hit count').then(filteredCount => {
+        FilterBar.removeSingleFilter();
+        Discover.verifyHitCountIncreasedFrom(filteredCount);
+        Discover.verifyWriteControlsNotShown();
+      });
+    });
 
     cy.log('Verify discover Link sharing');
     Tenancy.getTenancyFromUrl().then(tenancy => {
