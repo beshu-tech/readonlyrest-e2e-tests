@@ -78,6 +78,31 @@ export const trackKibanaRequests = ({ skipBundles = false } = {}) => {
   });
 };
 
+const PAGE_BLOCK_COOKIE = 'e2e-block-page-requests';
+
+// Blocks the new requests of the open page, except the allowed ones, and waits for the answers to the earlier requests.
+// Only requests with the cookie match the route. So after unblockPageRequests() it does not slow down the next pages.
+export const blockPageRequestsExcept = (isAllowed: (req: { method: string; url: string }) => boolean) => {
+  cy.intercept(
+    { url: `${requiredBaseUrl()}/**`, headers: { cookie: new RegExp(`\\b${PAGE_BLOCK_COOKIE}=1\\b`) } },
+    req => {
+      if (!isAllowed(req)) req.destroy();
+    }
+  );
+  cy.setCookie(PAGE_BLOCK_COOKIE, '1', { log: false });
+  cy.get<Set<TrackedRequest>>(`@${REQUESTS_ALIAS}`, { log: false, timeout: KIBANA_MAX_ANSWER_MS + 1000 }).should(
+    requests => {
+      const unanswered = [...requests].filter(({ sentAt }) => Date.now() - sentAt < KIBANA_MAX_ANSWER_MS);
+      expect(
+        unanswered.map(({ name }) => name),
+        'requests that Kibana can still complete'
+      ).to.deep.equal([]);
+    }
+  );
+};
+
+export const unblockPageRequests = () => cy.clearCookie(PAGE_BLOCK_COOKIE, { log: false });
+
 // The block lasts to the end of the test, or with keepBlocking false to the end of afterStop.
 export const stopAppAfterKibanaAnswers = (afterStop: () => void, { keepBlocking = true } = {}) => {
   let blocking = true;
