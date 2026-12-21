@@ -93,7 +93,8 @@ export const trackKibanaRequests = ({ skipBundles = false } = {}) => {
 
 const PAGE_BLOCK_COOKIE = 'e2e-block-page-requests';
 
-// Blocks the new requests of the open page, except the allowed ones, and waits for the answers to the earlier requests.
+// Blocks the new requests of the open page, except the allowed ones, and waits for the answers to the earlier
+// tracked requests. With skipBundles, it does not wait for the bundle requests sent before the block.
 // Only requests with the cookie match the route. So after unblockPageRequests() it does not slow down the next pages.
 export const blockPageRequestsExcept = (isAllowed: (req: { method: string; url: string }) => boolean) => {
   cy.intercept(
