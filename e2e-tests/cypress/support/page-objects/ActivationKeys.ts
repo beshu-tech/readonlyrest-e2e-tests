@@ -2,7 +2,7 @@ import { recurse } from 'cypress-recurse';
 import { SecuritySettings } from './SecuritySettings';
 import { adminCredentials, kibanaCredentials } from '../helpers/credentials';
 import { interceptNext } from '../helpers/interceptNext';
-import { blockPageRequestsExcept, stopAppAfterKibanaAnswers, unblockPageRequests } from '../helpers';
+import { blockKibanaRequests, stopApp, stopBlockingKibanaRequests } from '../helpers';
 
 // ROR KBN clears its memory copy of the sessions right after it creates the new session index, in the same process.
 // The poll sees the new index up to 0.5 s later, so this 2 s is a wide margin.
@@ -79,16 +79,13 @@ export class ActivationKeys {
   // answer, so the block starts before the key change.
   static changeEditionAndExpectLogout(changeKey: (beforeConfirm: () => void) => void) {
     ActivationKeys.changeEditionAndWaitForLogout(
-      () => changeKey(() => blockPageRequestsExcept(isKeyChange)),
-      waitForDelete =>
-        stopAppAfterKibanaAnswers(
-          () => {
-            waitForDelete();
-            cy.wait(SESSION_MEMORY_CLEAR_MARGIN_MS);
-            unblockPageRequests();
-          },
-          { keepBlocking: false }
-        )
+      () => changeKey(() => blockKibanaRequests(isKeyChange)),
+      waitForDelete => {
+        stopApp();
+        waitForDelete();
+        cy.wait(SESSION_MEMORY_CLEAR_MARGIN_MS);
+        stopBlockingKibanaRequests();
+      }
     );
     ActivationKeys.expectOldSessionRejected();
   }
