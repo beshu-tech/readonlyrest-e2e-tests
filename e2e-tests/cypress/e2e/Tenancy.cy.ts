@@ -56,7 +56,13 @@ describe('Tenancy', () => {
 
       kbnApiClient.loadSampleData('ecommerce', adminCredentials, 'template_group');
       KibanaNavigation.openPage('Discover');
-      if (kibanaVersion.gte('8.0.0')) {
+      // Kibana 9.6 opens Discover in ES|QL mode or in data view mode. The mode depends on the state of
+      // the stack, so the test accepts both.
+      if (kibanaVersion.gte('9.6.0')) {
+        cy.get('[data-test-subj="ESQLEditor"], [data-test-subj="discover-dataView-switch-link"]', {
+          timeout: 30000
+        }).should('exist');
+      } else if (kibanaVersion.gte('8.0.0')) {
         cy.get('[data-test-subj="discover-dataView-switch-link"]', { timeout: 30000 }).should('exist');
       } else {
         cy.get('[data-test-subj="indexPattern-switch-link"]', { timeout: 30000 }).should('exist');
