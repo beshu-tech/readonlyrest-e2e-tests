@@ -10,8 +10,9 @@ const SESSION_DELETE_WINDOW_MS = 5000;
 // the edition, the nodes disagree. The eck envs run 1 Kibana node.
 (Cypress.env().envName === EnvName.ELK_ROR ? describe.skip : describe)('Activation key', () => {
   beforeEach(() => {
-    // The page loads its bundles when it opens, before a test changes the key. So no bundle request can
-    // write the old session to the new index, and the tracker skips bundles to keep the page load fast.
+    // The tracker skips bundles to keep the page load fast. A bundle request can write the old session too,
+    // so the block before the key change covers bundles. It does not cover a bundle request sent before the block.
+    // This spec accepts that: the page loads its bundles when it opens, well before the key change.
     trackKibanaRequests({ skipBundles: true });
     Login.initialization();
     ActivationKeys.open();

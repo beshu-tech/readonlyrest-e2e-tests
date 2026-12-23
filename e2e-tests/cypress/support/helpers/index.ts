@@ -52,10 +52,25 @@ const KIBANA_MAX_ANSWER_MS = 10000;
 // Cypress clears aliases at the start of each test, so a test never sees the requests of the test before it.
 const REQUESTS_ALIAS = 'kibanaRequests';
 
-const blockNewKibanaRequests = (isBlocking: () => boolean) =>
-  cy.intercept({ url: `${requiredBaseUrl()}/**` }, req => {
-    if (isBlocking()) req.destroy();
-  });
+const BLOCK_COOKIE = 'e2e-block-kibana-requests';
+const blockCookieOptions = () => ({ domain: new URL(requiredBaseUrl()).hostname, log: false });
+
+// The proxy matches a route without the test code, so a flag in the test cannot switch a route off.
+// The route matches only requests with the block cookie, so after the cookie is cleared it intercepts no request.
+const startBlockingKibanaRequests = (isAllowed: (req: { method: string; url: string }) => boolean) => {
+  cy.intercept(
+    {
+      url: `${requiredBaseUrl()}/**`,
+      headers: { cookie: new RegExp(`(^|;\\s*)${BLOCK_COOKIE}=1(;|$)`) }
+    },
+    req => {
+      if (!isAllowed(req)) req.destroy();
+    }
+  );
+  cy.setCookie(BLOCK_COOKIE, '1', blockCookieOptions());
+};
+
+export const stopBlockingKibanaRequests = () => cy.clearCookie(BLOCK_COOKIE, blockCookieOptions());
 
 const kibanaUrlWithoutBundles = () => new RegExp(`^${Cypress._.escapeRegExp(requiredBaseUrl())}/(?![^?]*/bundles/)`);
 
@@ -78,14 +93,15 @@ export const trackKibanaRequests = ({ skipBundles = false } = {}) => {
   });
 };
 
-// The block lasts to the end of the test, or with keepBlocking false to the end of afterStop.
-export const stopAppAfterKibanaAnswers = (afterStop: () => void, { keepBlocking = true } = {}) => {
-  let blocking = true;
+// Blocks the new requests to Kibana, except the allowed ones, and waits for the answers to the earlier tracked requests.
+// With skipBundles, it does not wait for the bundle requests sent before the block.
+// The block lasts until stopBlockingKibanaRequests() or the end of the test.
+export const blockKibanaRequests = (isAllowed: (req: { method: string; url: string }) => boolean = () => false) => {
   const namesOf = (tracked: TrackedRequest[]) => tracked.map(request => request.name);
   const isSettled = (request: TrackedRequest) => Date.now() - request.sentAt >= KIBANA_MAX_ANSWER_MS;
 
   cy.get<Set<TrackedRequest>>(`@${REQUESTS_ALIAS}`, { log: false }).then(requests => {
-    blockNewKibanaRequests(() => blocking);
+    startBlockingKibanaRequests(isAllowed);
     cy.wrap(null, { log: false, timeout: KIBANA_MAX_ANSWER_MS + 1000 }).should(() =>
       expect(
         namesOf([...requests].filter(request => !isSettled(request))),
@@ -97,12 +113,12 @@ export const stopAppAfterKibanaAnswers = (afterStop: () => void, { keepBlocking 
         cy.log(`No answer from Kibana, or the browser aborted: ${namesOf([...requests]).join(', ')}`);
       }
     });
-    stopApp();
-    afterStop();
-    if (!keepBlocking) {
-      cy.then(() => {
-        blocking = false;
-      });
-    }
   });
+};
+
+// The block lasts to the end of the test.
+export const stopAppAfterKibanaAnswers = (afterStop: () => void) => {
+  blockKibanaRequests();
+  stopApp();
+  afterStop();
 };

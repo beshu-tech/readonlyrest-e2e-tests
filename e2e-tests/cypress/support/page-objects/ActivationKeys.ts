@@ -2,11 +2,14 @@ import { recurse } from 'cypress-recurse';
 import { SecuritySettings } from './SecuritySettings';
 import { adminCredentials, kibanaCredentials } from '../helpers/credentials';
 import { interceptNext } from '../helpers/interceptNext';
-import { stopAppAfterKibanaAnswers } from '../helpers';
+import { blockKibanaRequests, stopApp, stopBlockingKibanaRequests } from '../helpers';
 
 // ROR KBN clears its memory copy of the sessions right after it creates the new session index, in the same process.
 // The poll sees the new index up to 0.5 s later, so this 2 s is a wide margin.
 const SESSION_MEMORY_CLEAR_MARGIN_MS = 2000;
+
+const isKeyChange = ({ method, url }: { method: string; url: string }) =>
+  method !== 'GET' && new URL(url).pathname === '/pkp/api/license';
 
 export class ActivationKeys {
   static DEFAULT_ACTIVATION_KEY =
@@ -16,7 +19,7 @@ export class ActivationKeys {
     SecuritySettings.openTab('activation_keys');
   }
 
-  static changeLicenseToFree() {
+  static changeLicenseToFree(beforeConfirm: () => void = () => {}) {
     cy.log('Change license to free');
     const activateKey = interceptNext('activateKey', { method: 'POST', pathname: '/pkp/api/license' });
     SecuritySettings.getIframeBody().contains('Load Activation Key').click();
@@ -24,15 +27,17 @@ export class ActivationKeys {
       .find('[name="activationToken"]')
       .invoke('attr', 'value', ActivationKeys.DEFAULT_ACTIVATION_KEY)
       .trigger('input');
+    beforeConfirm();
     // Activate is the confirm button of the modal. It stays disabled until the key field has a value.
     SecuritySettings.getIframeBody().find('[data-testid="confirm-button"]').should('not.be.disabled').click();
     cy.waitForResponse(activateKey).its('statusCode').should('equal', 200);
   }
 
-  static deleteLicense() {
+  static deleteLicense(beforeConfirm: () => void = () => {}) {
     cy.log('Delete license');
     const deleteKey = interceptNext('deleteKey', { method: 'DELETE', pathname: '/pkp/api/license' });
     SecuritySettings.getIframeBody().contains('Delete').click();
+    beforeConfirm();
     SecuritySettings.getIframeBody().find('[data-testid="confirm-button"]').should('not.be.disabled').click();
     cy.waitForResponse(deleteKey).its('statusCode').should('equal', 200);
   }
@@ -68,18 +73,19 @@ export class ActivationKeys {
     });
   }
 
-  // TODO: remove the stop and the margin when ROR 1.74.0 is released (RORDEV-2469).
-  // Before 1.74.0, ROR KBN answers the edition change before it deletes the sessions. A request from the open page
-  // between the index delete and the memory clear can write the old session to the new index. So the page stops first.
-  static changeEditionAndExpectLogout(action: () => void) {
-    ActivationKeys.changeEditionAndWaitForLogout(action, waitForDelete =>
-      stopAppAfterKibanaAnswers(
-        () => {
-          waitForDelete();
-          cy.wait(SESSION_MEMORY_CLEAR_MARGIN_MS);
-        },
-        { keepBlocking: false }
-      )
+  // TODO: remove the block, beforeConfirm, the stop and the margin when ROR 1.74.0 is released (RORDEV-2469).
+  // Before 1.74.0, ROR KBN answers the edition change before it deletes the sessions. A request from the open page, for
+  // example the session probe, can then write the old session to the new index. The page can send one right after the
+  // answer, so the block starts before the key change.
+  static changeEditionAndExpectLogout(changeKey: (beforeConfirm: () => void) => void) {
+    ActivationKeys.changeEditionAndWaitForLogout(
+      () => changeKey(() => blockKibanaRequests(isKeyChange)),
+      waitForDelete => {
+        stopApp();
+        waitForDelete();
+        cy.wait(SESSION_MEMORY_CLEAR_MARGIN_MS);
+        stopBlockingKibanaRequests();
+      }
     );
     ActivationKeys.expectOldSessionRejected();
   }
