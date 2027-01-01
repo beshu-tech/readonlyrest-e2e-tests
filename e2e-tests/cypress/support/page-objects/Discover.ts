@@ -355,6 +355,10 @@ const createKibanaIndexPattern = (indexPatternName: string) => {
     const indexPattern = kibanaVersion.gte('8.9.0')
       ? interceptNext('indexPattern', { url: '/s/default/api/kibana/management/saved_objects/**' })
       : interceptNext('indexPattern', { url: '/s/default/api/saved_objects/**' });
+    // Kibana 9.6 and later save the data view through content management.
+    const dataViewSave = kibanaVersion.gte('9.6.0')
+      ? interceptNext('dataViewSave', { method: 'POST', url: '**/api/content_management/rpc/create' })
+      : undefined;
 
     // The title check runs async, and the form saves nothing while it runs. Kibana 8.15 and later
     // mark it with data-is-validating, as Kibana's own tests wait for it.
@@ -363,7 +367,12 @@ const createKibanaIndexPattern = (indexPatternName: string) => {
     });
     cy.get('[data-test-subj=saveIndexPatternButton]').should('not.be.disabled').click();
 
-    cy.wait(indexPattern);
+    if (dataViewSave) {
+      cy.wait(dataViewSave, { responseTimeout: 60000 }).its('response.statusCode').should('eq', 200);
+    }
+    cy.get('[data-test-subj=saveIndexPatternButton]').should('not.exist');
+    // Kibana sends this request only after the save, and a slow save delays it.
+    cy.wait(indexPattern, { requestTimeout: 30000 });
   };
 
   if (kibanaVersion.gte('8.0.0')) {
