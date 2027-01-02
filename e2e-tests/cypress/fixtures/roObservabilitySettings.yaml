@@ -1,0 +1,25 @@
+readonlyrest:
+  access_control_rules:
+
+    - name: "Kibana service account - user/pass"
+      verbosity: error
+      auth_key: kibana:kibana
+
+    - name: ADMIN_GRP
+      groups: [admins_group]
+      kibana_access: admin
+      kibana_index: ".kibana_@{acl:current_group}"
+
+    - name: Template Tenancy
+      groups: [template_group]
+      kibana_access: ro
+      kibana_index: ".kibana_@{acl:current_group}"
+
+  users:
+    - username: admin
+      auth_key: admin:dev
+      groups:
+        - id: admins_group
+          name: administrators
+        - id: template_group
+          name: template

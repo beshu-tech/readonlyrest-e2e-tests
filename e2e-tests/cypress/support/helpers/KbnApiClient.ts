@@ -51,6 +51,29 @@ export class KbnApiClient {
     });
   }
 
+  // For Kibana 7.x too, which has no api/data_views.
+  public createIndexPattern(
+    id: string,
+    attributes: IndexPatternAttributes,
+    credentials: BasicCredentials,
+    group?: string
+  ): void {
+    cy.kbnPost<Partial<SavedObject>>({
+      endpoint: `api/saved_objects/index-pattern/${id}?overwrite=true`,
+      credentials,
+      currentGroupHeader: group,
+      payload: { attributes }
+    }).then(result => {
+      // A request that Kibana has logged out gets a 2xx login page instead of the JSON.
+      if (result?.id !== id) {
+        throw new Error(
+          `api/saved_objects/index-pattern did not answer with the new index pattern for ${accountOf(credentials)}` +
+            `${inTenancy(group)}. Body: ${describeBody(result)}`
+        );
+      }
+    });
+  }
+
   protected static savedObjectsFindEndpoint(page = 1, perPage = 20) {
     return (
       'api/saved_objects/_find?type=index-pattern&type=search&type=visualization&type=dashboard&type=url&type=tag' +
@@ -186,6 +209,11 @@ interface DataView {
 
 export interface DataViews {
   data_view: DataView[];
+}
+
+export interface IndexPatternAttributes {
+  title: string;
+  timeFieldName?: string;
 }
 
 export interface SavedObject {

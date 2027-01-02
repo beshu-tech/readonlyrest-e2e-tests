@@ -76,6 +76,11 @@ To run tests on the env from eck environment:
 ./e2e-tests/run-tests.sh  "8.15.2" "eck-ror"
 ```
 
+`run-tests.sh` checks the actions in the Kibana prompts only for a Kibana minor that the released ROR plugin does not support yet. To run this check for each version:
+```bash
+CHECK_PROMPT_ACTIONS=true ./e2e-tests/run-tests.sh  "9.6.0" "elk-ror"
+```
+
 #### Cypress tests in interactive GUI
 
 ```bash
