@@ -42,6 +42,11 @@ const ECOMMERCE_DASHBOARD_ID = '722b74f0-b882-11e8-a6d9-e546fe2bba5f';
 const ECOMMERCE_DATA_VIEW = { type: 'index-pattern', id: 'ff959d40-b880-11e8-a6d9-e546fe2bba5f' };
 const SPARE_DATA_VIEW = { type: 'index-pattern', id: 'ro-messages-spare' };
 
+// The Lucene query "a:[" has no valid syntax, so Elasticsearch rejects the search.
+const INVALID_SEARCH =
+  `#/?_g=(time:(from:now-7d,to:now))&_a=(dataSource:(dataViewId:'${ECOMMERCE_DATA_VIEW.id}',type:dataView),` +
+  `index:'${ECOMMERCE_DATA_VIEW.id}',query:(language:lucene,query:'a:%5B'))`;
+
 // Kibana 7.17 does not open a dashboard when the tenancy has no data view, so a spare one stays.
 const loadEcommerceWithoutItsDataView = () => {
   kbnApiClient.loadSampleData('ecommerce', adminCredentials, TENANCY);
@@ -90,6 +95,13 @@ describe('Ro messages', () => {
     loginAsRo();
     RoMessages.openAsRo('dashboards', `#/view/${ECOMMERCE_DASHBOARD_ID}?_g=(time:(from:now-7d,to:now))`);
     RoMessages.verifyMessageShown(/index pattern|data view/i, '[data-test-subj="embeddablePanel"] .euiEmptyPrompt');
+  });
+
+  itOnKibana('>=8.0.0', 'should show the error of a failed Discover search', () => {
+    kbnApiClient.loadSampleData('ecommerce', adminCredentials, TENANCY);
+    loginAsRo();
+    RoMessages.openAsRo('discover', INVALID_SEARCH);
+    RoMessages.verifyMessageShown(/Cannot retrieve search results/);
   });
 
   itOnKibana('>=8.0.0', 'should show the Observability prompts without their write actions', () => {
