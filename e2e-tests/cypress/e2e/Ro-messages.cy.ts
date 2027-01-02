@@ -1,5 +1,7 @@
 import { kibanaVersion } from '../support/helpers';
+import { adminCredentials } from '../support/helpers/credentials';
 import { itOnKibana } from '../support/helpers/itOnKibana';
+import { kbnApiClient } from '../support/helpers/KbnApiClient';
 import { Login } from '../support/page-objects/Login';
 import { Observability } from '../support/page-objects/Observability';
 import { PromptPage, RoMessages } from '../support/page-objects/RoMessages';
@@ -35,6 +37,33 @@ const ALLOWED_ACTIONS = [/^View available dashboards$/];
 // The check opens up to 10 pages, so it runs only for a Kibana minor that can bring new prompts.
 const CHECK_PROMPT_ACTIONS = kibanaVersion.gte('8.19.0') && `${Cypress.env('checkPromptActions')}` === 'true';
 
+const TENANCY = 'template_group';
+const ECOMMERCE_DASHBOARD_ID = '722b74f0-b882-11e8-a6d9-e546fe2bba5f';
+const ECOMMERCE_DATA_VIEW = { type: 'index-pattern', id: 'ff959d40-b880-11e8-a6d9-e546fe2bba5f' };
+const SPARE_DATA_VIEW = { type: 'index-pattern', id: 'ro-messages-spare' };
+
+// Kibana 7.17 does not open a dashboard when the tenancy has no data view, so a spare one stays.
+const loadEcommerceWithoutItsDataView = () => {
+  kbnApiClient.loadSampleData('ecommerce', adminCredentials, TENANCY);
+  kbnApiClient.createIndexPattern(
+    SPARE_DATA_VIEW.id,
+    { title: 'kibana_sample_data_ecommerce*', timeFieldName: 'order_date' },
+    adminCredentials,
+    TENANCY
+  );
+  kbnApiClient.deleteSavedObject(ECOMMERCE_DATA_VIEW, adminCredentials, TENANCY);
+};
+
+// Kibana 9.6.0 Lens reads the fields of the missing data view while it loads a panel. Nothing awaits that
+// call, so it surfaces as an unhandled rejection, and the panel still shows its error.
+const ignoreLensErrorWithoutDataView = () => {
+  cy.on('uncaught:exception', (err, _runnable, promise) => {
+    if (promise && kibanaVersion.gte('9.6.0') && err.message.includes("reading 'getFieldByName'")) {
+      return false;
+    }
+  });
+};
+
 const loginAsRo = () => {
   Settings.setSettingsData('roSettings.yaml');
   Login.initialization();
@@ -43,13 +72,24 @@ const loginAsRo = () => {
 
 describe('Ro messages', () => {
   afterEach(() => {
+    // The deletes need the write access of the default settings.
     Settings.restoreDefaultSettings();
+    kbnApiClient.deleteSavedObjectIfPresent(SPARE_DATA_VIEW, adminCredentials, TENANCY);
+    kbnApiClient.deleteSampleData('ecommerce', adminCredentials, TENANCY);
   });
 
   it('should show the message of an application that does not exist', () => {
     loginAsRo();
     RoMessages.openAsRo('does_not_exist');
     RoMessages.verifyMessageShown(/Application Not Found|Application unavailable/);
+  });
+
+  it('should show the error of a dashboard panel without its data view', () => {
+    ignoreLensErrorWithoutDataView();
+    loadEcommerceWithoutItsDataView();
+    loginAsRo();
+    RoMessages.openAsRo('dashboards', `#/view/${ECOMMERCE_DASHBOARD_ID}?_g=(time:(from:now-7d,to:now))`);
+    RoMessages.verifyMessageShown(/index pattern|data view/i, '[data-test-subj="embeddablePanel"] .euiEmptyPrompt');
   });
 
   itOnKibana('>=8.0.0', 'should show the Observability prompts without their write actions', () => {
