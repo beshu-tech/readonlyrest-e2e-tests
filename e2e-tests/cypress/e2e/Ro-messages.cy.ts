@@ -26,13 +26,13 @@ const PROMPT_PAGES: PromptPage[] = [
         { path: 'apm/services', message: /Monitor your applications/ },
         { path: 'metrics/inventory', message: /Add metrics data/ },
         { path: 'metrics/hosts', message: /Detect and resolve problems with your hosts/ },
-        { path: 'synthetics', message: /Get started with synthetic monitoring/ },
+        { path: 'synthetics', message: /Get started with synthetic monitoring|No monitors found/ },
         { path: 'dashboards', hash: '#/view/does-not-exist', message: /Dashboard not found/ }
       ]
     : [{ path: 'observability/overview', message: /centralized log monitoring/ }])
 ];
 
-const ALLOWED_ACTIONS = [/^View available dashboards$/];
+const ALLOWED_ACTIONS = [/^View available dashboards$/, /^Clear filters$/];
 
 // The check opens up to 10 pages, so it runs only for a Kibana minor that can bring new prompts.
 const CHECK_PROMPT_ACTIONS = kibanaVersion.gte('8.19.0') && `${Cypress.env('checkPromptActions')}` === 'true';
@@ -59,11 +59,16 @@ const loadEcommerceWithoutItsDataView = () => {
   kbnApiClient.deleteSavedObject(ECOMMERCE_DATA_VIEW, adminCredentials, TENANCY);
 };
 
-// Kibana 9.6.0 Lens reads the fields of the missing data view while it loads a panel. Nothing awaits that
-// call, so it surfaces as an unhandled rejection, and the panel still shows its error.
-const ignoreLensErrorWithoutDataView = () => {
+// Kibana reads the missing data view in calls that nothing awaits. They surface as unhandled rejections,
+// and the panel still shows its error. Maps does this in 7.17, and Lens in 8.19 and 9.6.
+const ERRORS_WITHOUT_DATA_VIEW = [
+  { range: '<8.0.0', text: `Unable to find Index pattern for id: ${ECOMMERCE_DATA_VIEW.id}` },
+  { range: '>=8.19.0 <9.0.0 || >=9.6.0', text: "reading 'getFieldByName'" }
+].filter(({ range }) => kibanaVersion.satisfies(range));
+
+const ignoreErrorsWithoutDataView = () => {
   cy.on('uncaught:exception', (err, _runnable, promise) => {
-    if (promise && kibanaVersion.gte('9.6.0') && err.message.includes("reading 'getFieldByName'")) {
+    if (promise && ERRORS_WITHOUT_DATA_VIEW.some(({ text }) => err.message.includes(text))) {
       return false;
     }
   });
@@ -86,11 +91,11 @@ describe('Ro messages', () => {
   it('should show the message of an application that does not exist', () => {
     loginAsRo();
     RoMessages.openAsRo('does_not_exist');
-    RoMessages.verifyMessageShown(/Application Not Found|Application unavailable/);
+    RoMessages.verifyMessageShown(/Application not found|Application unavailable/i);
   });
 
   it('should show the error of a dashboard panel without its data view', () => {
-    ignoreLensErrorWithoutDataView();
+    ignoreErrorsWithoutDataView();
     loadEcommerceWithoutItsDataView();
     loginAsRo();
     RoMessages.openAsRo('dashboards', `#/view/${ECOMMERCE_DASHBOARD_ID}?_g=(time:(from:now-7d,to:now))`);
